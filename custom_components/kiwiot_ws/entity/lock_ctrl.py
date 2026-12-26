@@ -3,13 +3,13 @@ import base64
 
 from homeassistant.components.text import TextEntity
 from homeassistant.components.button import ButtonEntity
-from ..const import DOMAIN, LOGGER_NAME
+from ..const import DOMAIN
 from ..conn.userinfo import create_mfa_token
 import asyncio
 from datetime import datetime
 from ..conn.websocket import send_unlock_command
 
-_LOGGER = logging.getLogger(f"{LOGGER_NAME}_{__name__}")
+_LOGGER = logging.getLogger(__name__)
 
 CMD_RMUNLK = 5132
 CMD_CMDCACHE = 5638

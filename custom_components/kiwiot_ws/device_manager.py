@@ -1,5 +1,5 @@
 ﻿import logging
-from .const import LOGGER_NAME, CONF_UNLOCK_ENABLED
+from .const import CONF_UNLOCK_ENABLED
 from .conn.userinfo import (
     get_ggid, 
     get_ddevices, 
@@ -25,7 +25,7 @@ from .conn.utils import (
     get_latest_event_with_image
     )
 
-_LOGGER = logging.getLogger(f"{LOGGER_NAME}_{__name__}")
+_LOGGER = logging.getLogger(__name__)
 
 
 async def initialize_devices_and_groups(hass, entry, session, callback):

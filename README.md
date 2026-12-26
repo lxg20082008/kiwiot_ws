@@ -4,6 +4,9 @@
 
 为了方便bug反馈，建议使用issue功能进行反馈。或者加qq群(964512589)进行交流。
 
+### v1.1.35 版本更新日志
+- 修正模块日志器命名：统一使用标准 logging.getLogger(__name__)，废弃 LOGGER_NAME 下划线拼接（原命名导致 HA logger 配置 key 无法按 custom_components.kiwiot_ws 层级匹配，日志级别配置不生效）
+
 ### v1.1.34 版本更新日志
 - 合并上游 v1.1.33：远程开锁（本地生成开锁数据，可配置开关）、mjif 视频关键帧解码、Client ID 自动获取、门铃事件通知、webSocket 连接管理重构（FIRST_COMPLETED + 重试计数重置）
 - 保留 fork 增强：低电量电池传感器（LOW_BATTERY）、事件级图像缓存键、欢迎词属性、断连/重连全套修复、token 过期定期主动重连

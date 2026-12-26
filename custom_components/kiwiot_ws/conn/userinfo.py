@@ -1,9 +1,9 @@
 ﻿import aiohttp
 import logging
-from ..const import BASE_URL, LOGGER_NAME, DOMAIN
+from ..const import BASE_URL, DOMAIN
 from .token_manager import TokenManager
 
-_LOGGER = logging.getLogger(f"{LOGGER_NAME}_{__name__}")
+_LOGGER = logging.getLogger(__name__)
 
 async def _make_request(hass, session, url, error_prefix="获取信息"):
     

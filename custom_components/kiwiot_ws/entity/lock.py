@@ -3,7 +3,7 @@ import logging
 from pathlib import Path
 
 from homeassistant.helpers.entity import Entity, DeviceInfo
-from ..const import DOMAIN, LOGGER_NAME
+from ..const import DOMAIN
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from ..conn.utils import ImageCache
@@ -19,7 +19,7 @@ from ..conn.token_manager import TokenManager
 from ..mjif import decode_keyframes
 
 
-_LOGGER = logging.getLogger(f"{LOGGER_NAME}_{__name__}")
+_LOGGER = logging.getLogger(__name__)
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
 

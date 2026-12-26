@@ -12,9 +12,9 @@ from datetime import datetime
 from asyncio import Lock
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from ..const import BASE_URL, LOGGER_NAME, CONF_IDENTIFIER, CONF_CREDENTIAL, CONF_CLIENT_ID, DOMAIN
+from ..const import BASE_URL, CONF_IDENTIFIER, CONF_CREDENTIAL, CONF_CLIENT_ID, DOMAIN
 
-_LOGGER = logging.getLogger(f"{LOGGER_NAME}_{__name__}")
+_LOGGER = logging.getLogger(__name__)
 
 CLIENT_ID_META_RE = re.compile(r'name="apple-mobile-xclient"\s+content="([^"]+)"')
 

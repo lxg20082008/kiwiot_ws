@@ -16,9 +16,9 @@ from homeassistant.components.binary_sensor import (
 )
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from ..const import DOMAIN, LOGGER_NAME
+from ..const import DOMAIN
 
-_LOGGER = logging.getLogger(f"{LOGGER_NAME}_{__name__}")
+_LOGGER = logging.getLogger(__name__)
 
 # 换电池后云端无「电量恢复」事件，超过该静默期无低电量上报即自动恢复
 RECOVERY_SILENCE = timedelta(hours=36)

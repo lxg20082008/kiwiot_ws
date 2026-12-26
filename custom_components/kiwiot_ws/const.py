@@ -27,4 +27,3 @@ STORAGE_KEY = "kiwiot_tokens"
 
 
 # 日志
-LOGGER_NAME = f"{DOMAIN}_logger"

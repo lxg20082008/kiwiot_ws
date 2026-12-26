@@ -7,12 +7,12 @@ from homeassistant.core import HomeAssistant
 
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN, LOGGER_NAME, CONF_CLIENT_ID, CONF_IGNORE_SSL
+from .const import DOMAIN, CONF_CLIENT_ID, CONF_IGNORE_SSL
 from .conn.websocket import start_websocket_connection, stop_websocket_connection
 from .device_manager import initialize_devices_and_groups
 from .conn.token_manager import TokenManager
 
-_LOGGER = logging.getLogger(f"{LOGGER_NAME}_{__name__}")
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.CAMERA, Platform.TEXT, Platform.BUTTON]
 

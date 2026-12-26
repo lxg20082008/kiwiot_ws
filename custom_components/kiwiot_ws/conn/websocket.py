@@ -9,14 +9,14 @@ from zoneinfo import ZoneInfo
 from typing import Optional, Dict, Any
 from ..entity.lock import KiwiLockEvent, KiwiLockCamera, KiwiLockStatus
 from ..entity.battery import KiwiLockBattery
-from ..const import LOGGER_NAME, WS_URL, DOMAIN
+from ..const import WS_URL, DOMAIN
 from .utils import convert_wsevent_format, convert_media_event_format
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.components import persistent_notification
 from .userinfo import get_llock_userinfo
 from .token_manager import TokenManager
 
-_LOGGER = logging.getLogger(f"{LOGGER_NAME}_{__name__}")
+_LOGGER = logging.getLogger(__name__)
 
 DOORBELL_EVENTS = {"DOOR_BELL_RING"}
 
