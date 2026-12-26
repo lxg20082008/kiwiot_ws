@@ -199,6 +199,7 @@ class ImageCache:
         return self._current_key
 
     async def _cleanup_old_cache(self):
+
         """清理旧的缓存文件，只保留最近的10个文件（在 executor 中执行，避免阻塞事件循环）"""
         def _cleanup():
             cache_files = sorted(
@@ -208,6 +209,7 @@ class ImageCache:
             )
 
             if len(cache_files) > self._max_cache_files:
+
                 for old_file in cache_files[self._max_cache_files:]:
                     try:
                         old_file.unlink()
@@ -215,7 +217,9 @@ class ImageCache:
                     except Exception as e:
                         _LOGGER.error(f"删除缓存文件失败: {e}")
 
+
         try:
+
             await self.hass.async_add_executor_job(_cleanup)
         except Exception as e:
             _LOGGER.error(f"清理缓存文件失败: {e}")
@@ -246,12 +250,36 @@ class ImageCache:
             except Exception as e:
                 _LOGGER.error(f"清除缓存文件失败: {e}")
 
+
+    async def get_image_from_bytes(self, image_data: bytes, cache_key: str) -> Optional[bytes]:
+        """将内存中的图片旋转后缓存并返回(用于无法直接按 URL 下载的图片)."""
+        cache_file = self._cache_dir / (hashlib.md5(cache_key.encode()).hexdigest() + ".jpg")
+        if cache_file.exists():
+            try:
+                return await self._read_file_bytes(cache_file)
+            except Exception as e:
+                _LOGGER.error(f"读取缓存图片失败: {e}")
+
+        try:
+            def process_image():
+                image = Image.open(BytesIO(image_data))
+                return image.rotate(-90, expand=True)
+
+            rotated_image = await self.hass.async_add_executor_job(process_image)
+            await self._save_image_to_file(rotated_image, cache_file)
+            return await self._read_file_bytes(cache_file)
+        except Exception as e:
+            _LOGGER.error(f"处理图片数据失败: {e}")
+            return None
+
+
     async def get_image(self, url: str, session: aiohttp.ClientSession = None, cache_key: str = None) -> Optional[bytes]:
         """获取图片，支持缓存和预下载。
 
         cache_key: 事件级缓存键。门锁云端图片URL带时效签名、每次拉取都变，
         URL不能当键；同一事件的图像相同，用事件键可跨签名URL、跨HA重启命中磁盘缓存。
         """
+
         if not url:
             return None
 

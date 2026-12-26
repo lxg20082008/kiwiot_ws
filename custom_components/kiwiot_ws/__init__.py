@@ -5,8 +5,10 @@ from homeassistant.const import Platform
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from homeassistant.helpers import entity_registry as er
+
 from .const import DOMAIN, LOGGER_NAME, CONF_CLIENT_ID, CONF_IGNORE_SSL
-from .conn.websocket import start_websocket_connection
+from .conn.websocket import start_websocket_connection, stop_websocket_connection
 from .device_manager import initialize_devices_and_groups
 from .conn.token_manager import TokenManager
 
@@ -17,6 +19,16 @@ PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.CAMERA, Platform.
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """设置配置项"""
     hass.data.setdefault(DOMAIN, {})
+
+    # 清理已移除的"远程开锁数据"实体
+    registry = er.async_get(hass)
+    stale_entities = [
+        entity.entity_id for entity in registry.entities.values()
+        if entity.platform == DOMAIN and (entity.unique_id or "").endswith("_unlock_data_input")
+    ]
+    for entity_id in stale_entities:
+        registry.async_remove(entity_id)
+        _LOGGER.info(f"已移除旧的开锁数据实体: {entity_id}")
 
     client_id = entry.data.get(CONF_CLIENT_ID) or entry.data.get("X-Kiwik-Client-Id", "")
     ignore_ssl = entry.data.get(CONF_IGNORE_SSL, False)
@@ -44,7 +56,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             
         # 存储 session 和其他数据
         hass.data[DOMAIN].update({
-            "client_id": client_id,
+            "client_id": token_manager.client_id or client_id,
             "session": session,
         })
 
@@ -80,7 +92,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             # 注册平台
             await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
+
             # 启动 WebSocket 连接，保存任务引用以便卸载时停止
+
             hass.data[DOMAIN]["ws_task"] = hass.loop.create_task(
                 start_websocket_connection(hass, entry, session)
             )
@@ -112,6 +126,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     
     if unload_ok:
+        # 停止 WebSocket 连接任务
+        ws_task = hass.data[DOMAIN].get("ws_task")
+        if ws_task:
+            await stop_websocket_connection(ws_task)
+            hass.data[DOMAIN].pop("ws_task", None)
+
         # 关闭 session
         session = hass.data[DOMAIN].get("session")
         if session:

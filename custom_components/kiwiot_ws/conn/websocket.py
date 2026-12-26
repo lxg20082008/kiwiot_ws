@@ -12,10 +12,13 @@ from ..entity.battery import KiwiLockBattery
 from ..const import LOGGER_NAME, WS_URL, DOMAIN
 from .utils import convert_wsevent_format, convert_media_event_format
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.components import persistent_notification
 from .userinfo import get_llock_userinfo
 from .token_manager import TokenManager
 
 _LOGGER = logging.getLogger(f"{LOGGER_NAME}_{__name__}")
+
+DOORBELL_EVENTS = {"DOOR_BELL_RING"}
 
 response_futures: Dict[str, asyncio.Future] = {}
 
@@ -105,6 +108,7 @@ async def start_websocket_connection(hass, entry, session):
                 _LOGGER.warning("集成已被移除,停止WebSocket连接")
                 return
 
+
             # 获取 token（如果 session 重建，会使用新 session）
             access_token = await token_manager.get_token(current_session)
             if not access_token:
@@ -112,19 +116,20 @@ async def start_websocket_connection(hass, entry, session):
                 await asyncio.sleep(30)
                 continue
 
+
             ws_url = f"{WS_URL}/?access_token={access_token}"
 
-            _LOGGER.info(f"WebSocket 连接已建立 (重试次数: {retry_count})")
             async with current_session.ws_connect(ws_url) as ws:
                 hass.data[DOMAIN]["ws"] = ws
                 _LOGGER.info(f"WebSocket 连接已建立 (重试次数: {retry_count})")
-                
                 # 【核心修复2】每次连接建立后都执行订阅
                 _LOGGER.info("执行设备注册/订阅...")
                 await send_register_request(ws, hass, entry)
                 # 重连后补拉最新事件，弥补断连期间丢的事件
                 if retry_count > 0:
                     await pull_latest_events(hass, entry, current_session)
+                # 连接成功后重置重试计数, 避免退避时间不断增长
+                retry_count = 0
 
                 # 连接健康检查任务：每2分钟检查一次
                 async def connection_health_check(ws_conn, hass_instance, entry):
@@ -162,27 +167,22 @@ async def start_websocket_connection(hass, entry, session):
                 ]
 
                 try:
-                    done, pending = await asyncio.wait(
+                    # 任一任务结束(即使没有抛异常, 例如服务端主动断开连接)都要退出并重连
+                    done, _ = await asyncio.wait(
                         tasks,
-                        return_when=asyncio.FIRST_EXCEPTION
+                        return_when=asyncio.FIRST_COMPLETED
                     )
-
-                    for task in pending:
-                        task.cancel()
-                        try:
-                            await asyncio.wait_for(task, timeout=5)
-                        except (asyncio.CancelledError, asyncio.TimeoutError):
-                            pass
-
-                    for task in done:
-                        exc = task.exception()
-                        if exc:
-                            _LOGGER.error(f"WebSocket任务异常: {exc}")
-
                 except asyncio.CancelledError:
+                    for task in tasks:
+                        task.cancel()
+                    try:
+                        await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=5)
+                    except asyncio.TimeoutError:
+                        _LOGGER.warning("清理WebSocket子任务超时，继续重连")
                     _LOGGER.info("WebSocket任务被取消")
                     return
                 finally:
+                    # 【核心修复1】cancel 后 await 卡死保护
                     if tasks:
                         for task in tasks:
                             if not task.done():
@@ -192,6 +192,16 @@ async def start_websocket_connection(hass, entry, session):
                         except asyncio.TimeoutError:
                             _LOGGER.warning("清理WebSocket子任务超时，继续重连")
                         _LOGGER.debug("所有WebSocket子任务已清理")
+
+                for task in done:
+                    if task.cancelled():
+                        continue
+                    exc = task.exception()
+                    if exc:
+                        _LOGGER.error(f"WebSocket任务异常: {exc}")
+                        raise exc
+
+                _LOGGER.warning(f"WebSocket 连接已断开 (close_code: {ws.close_code}), 准备重连")
 
         except aiohttp.ClientError as e:
             if "Session is closed" in str(e):
@@ -214,7 +224,7 @@ async def start_websocket_connection(hass, entry, session):
         if current_session.closed:
             _LOGGER.warning("Session已关闭，将在下次循环重建")
             # 继续循环，下一轮会重建 session
-            
+
         wait_time = base_retry_delay * min(10, 2 ** retry_count)
         _LOGGER.info(f"等待 {wait_time} 秒后重试连接 (当前重试次数: {retry_count})")
         await asyncio.sleep(wait_time)
@@ -250,7 +260,7 @@ async def send_heartbeat(ws):
         raise
 
 async def send_unlock_command(hass, send_token, unlock_data, device_id) -> bool:
-    """发送开锁指令"""
+    """发送开锁指令并等待设备响应"""
     try:
         msg_queue = hass.data.get(DOMAIN, {}).get("msg_queue")
         if not msg_queue:
@@ -274,9 +284,14 @@ async def send_unlock_command(hass, send_token, unlock_data, device_id) -> bool:
         }
 
         await msg_queue.put(msg)
-        _LOGGER.debug(f"开锁指令已加入队列: {device_id}")
+        _LOGGER.info(f"开锁指令已发送: {device_id}")
         return True
 
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        _LOGGER.error(f"发送开锁指令失败: {e}")
+        return False
     except Exception as e:
         _LOGGER.error(f"发送开锁指令失败: {e}")
         return False
@@ -301,6 +316,17 @@ async def handle_websocket_messages(ws, hass, entry):
                                 del response_futures[message_id]
                                 continue
 
+                        if header.get("name") == "ErrorResponse":
+                            code = data.get("payload", {}).get("errorCode")
+                            if code == "DEVICE_ERROR_PARAMS":
+                                _LOGGER.warning(
+                                    "开锁被拒绝(DEVICE_ERROR_PARAMS): 门铃未呼入或访客会话不存在, "
+                                    "需要有人按门铃后在呼入期间开锁"
+                                )
+                            else:
+                                _LOGGER.warning(f"设备指令失败: {code}")
+                            continue
+
                         if (header.get("namespace") == "Iot.Device" and
                             header.get("name") == "EventNotify"):
                             await process_device_event(hass, entry, data)
@@ -322,7 +348,6 @@ async def handle_websocket_messages(ws, hass, entry):
             except Exception as e:
                 _LOGGER.error(f"接收消息异常: {e}")
                 raise
-
     except asyncio.CancelledError:
         _LOGGER.info("WebSocket消息处理任务被取消")
         raise
@@ -347,6 +372,8 @@ async def process_device_event(hass, entry, data):
     try:
         if event_name in {"UNLOCKED", "LOCKED"}:
             payload = await convert_wsevent_format(payload)
+        elif event_name in DOORBELL_EVENTS:
+            payload = await convert_media_event_format(payload) or payload
         elif event_type == "CRITICAL" and event_name == "REMOTE_UNLOCK":
             payload = await convert_media_event_format(payload)
         else:
@@ -358,6 +385,10 @@ async def process_device_event(hass, entry, data):
 
         _LOGGER.debug(f"事件数据格式化: {payload}")
         await update_device_state(hass, entry, device_id, payload)
+
+
+        if event_name in DOORBELL_EVENTS:
+            await notify_doorbell(hass, device_id, payload)
 
     except Exception as e:
         _LOGGER.error(f"处理设备事件失败: {e}")
@@ -394,6 +425,45 @@ async def pull_latest_events(hass, entry, session):
             await update_device_state(hass, entry, device_id, event_data)
         except Exception as e:
             _LOGGER.error(f"补拉设备 {device_id} 事件失败: {e}")
+
+async def notify_doorbell(hass, device_id, event_data):
+    """门铃事件: 触发HA总线事件并创建持久通知"""
+    try:
+        domain_data = hass.data.get(DOMAIN, {})
+        entities = domain_data.get("devices", {}).get(device_id, [])
+        device_name = device_id
+        for entity in entities:
+            device = getattr(entity, "_device", None)
+            if device is not None:
+                device_name = getattr(device, "name", device_id)
+                break
+
+        data = (event_data or {}).get("data") or {}
+        image = data.get("image", {}).get("uri") or data.get("image_uri")
+        event_payload = {
+            "device_id": device_id,
+            "device_name": device_name,
+            "event_name": (event_data or {}).get("name") or "DOOR_BELL_RING",
+            "level": (event_data or {}).get("level"),
+            "created_at": (event_data or {}).get("created_at"),
+            "image_uri": image,
+            "media": data.get("media"),
+        }
+        hass.bus.async_fire(f"{DOMAIN}_doorbell", event_payload)
+
+        time_text = event_payload["created_at"] or datetime.now(ZoneInfo("Asia/Shanghai")).isoformat()
+        message = f"**{device_name} 门铃响了**\n\n时间: {time_text}"
+        if image:
+            message += f"\n\n[查看门铃抓拍]({image})"
+        await persistent_notification.async_create(
+            hass,
+            message,
+            title="KiwiOT 门铃",
+            notification_id=f"{DOMAIN}_doorbell_{device_id}",
+        )
+    except Exception as e:
+        _LOGGER.error(f"发送门铃通知失败: {e}")
+
 
 async def update_device_state(hass, entry, device_id, event_data):
     """根据WebSocket消息更新设备实体状态"""

@@ -16,6 +16,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.components.text import TextEntity
 from homeassistant.config_entries import ConfigEntry
 from ..conn.token_manager import TokenManager
+from ..mjif import decode_keyframes
 
 
 _LOGGER = logging.getLogger(f"{LOGGER_NAME}_{__name__}")
@@ -60,7 +61,7 @@ class KiwiLockInfo(Entity):
     def device_info(self):
         """返回设备信息"""
         return self._device.get_device_info()
-    
+
     @property
     def icon(self):
         return "mdi:home"
@@ -95,7 +96,7 @@ class KiwiLockStatus(Entity):
         self._attr_name = "门锁状态"
         self._event_time = None
         self._event_history = history_events or []
-        self._attr_entity_category = None 
+        self._attr_entity_category = None
         self._attr_entity_registry_enabled_default = True
         self._attr_entity_registry_visible_default = True
         self._attr_translation_key = "lock_status"
@@ -109,7 +110,7 @@ class KiwiLockStatus(Entity):
         except Exception as e:
             _LOGGER.error(f"处理事件时间失败: {e}")
             self._event_time = str(datetime.now())
-        
+
 
     @property
     def device_info(self):
@@ -140,11 +141,11 @@ class KiwiLockStatus(Entity):
         raw_data = self._event.get("data", {}) or {}
         lock_user = raw_data.get("lock_user", {}) or {}
         raw_id = lock_user.get("id", 0000)
-        
+
         try:
             user_id = int(float(raw_id)) if isinstance(raw_id, str) else int(raw_id)
         except (ValueError, TypeError):
-            user_id = 0000  
+            user_id = 0000
         if self._event.get("name") == "LOCK_INDOOR_BUTTON_UNLOCK":
             attributes = {
                 "状态": self.STATE_MAP.get(name, name),
@@ -163,7 +164,7 @@ class KiwiLockStatus(Entity):
                 "设备ID": self._device.device_id,
                 "用户ID": user_id,
                 "开关锁方式": self.USER_TYPE_MAP.get(self._event.get("data", {}).get("lock_user", {}).get("type", "unknown"), "unknown"),
-                "图像地址": self._event.get("data", {}).get("image", {}).get("uri", "unknown"),                
+                "图像地址": self._event.get("data", {}).get("image", {}).get("uri", "unknown"),
                 "类型": self._event.get("level", "unknown"),
 
             }
@@ -198,7 +199,7 @@ class KiwiLockEvent(Entity):
         self._event_time = None
         self._event_history = history_events or []
         self._users = users
-        self._attr_entity_category = None  
+        self._attr_entity_category = None
         self._attr_entity_registry_enabled_default = True
         self._attr_entity_registry_visible_default = True
         self._attr_translation_key = "lock_event"
@@ -212,7 +213,7 @@ class KiwiLockEvent(Entity):
         except Exception as e:
             _LOGGER.error(f"处理事件时间失败: {e}")
             self._event_time = str(datetime.now())
-        
+
 
     @property
     def device_info(self):
@@ -241,8 +242,8 @@ class KiwiLockEvent(Entity):
             try:
                 user_id_int = int(user_id) if user_id != "unknown" else -1
                 matching_user = next(
-                    (user for user in self._users 
-                     if user.get("type") == event_type 
+                    (user for user in self._users
+                     if user.get("type") == event_type
                      and user.get("number") == user_id_int),
                     None
                 )
@@ -255,7 +256,7 @@ class KiwiLockEvent(Entity):
             return f"{self._notify_time} {alias}{the_type}解锁"
         elif name == "REMOTE_UNLOCK" and self._event.get("level", "unknown") == "CRITICAL":
             return f"{self._notify_time} 门铃"
-        else:    
+        else:
             return self._notify_time + " " + self.STATE_MAP.get(name, name)
 
     def _get_welcome_name(self):
@@ -323,7 +324,7 @@ class KiwiLockUser(TextEntity, RestoreEntity):
         self._attr_mode = "text"
         self._attr_native_max = 16
         self._attr_has_entity_name = True
-        
+
     @property
     def name(self):
         """实体名称"""
@@ -331,7 +332,7 @@ class KiwiLockUser(TextEntity, RestoreEntity):
 
     @property
     def unique_id(self):
-        """唯一标识符"""  
+        """唯一标识符"""
         return self._unique_id
 
     @property
@@ -344,7 +345,7 @@ class KiwiLockUser(TextEntity, RestoreEntity):
             return "mdi:fingerprint"
         else:
             return "mdi:account"
-        
+
     @property
     def device_info(self):
         """设备信息"""
@@ -353,14 +354,14 @@ class KiwiLockUser(TextEntity, RestoreEntity):
     @property
     def state(self):
         return self._user_info.get("alias", "unknown")
-    
+
     @property
     def extra_state_attributes(self):
         """额外属性"""
         return {
             "类型": self._user_type,
             "用户id": self._user_number,
-            "created_at": self._user_info.get("created_at"), 
+            "created_at": self._user_info.get("created_at"),
             "updated_at": self._user_info.get("updated_at")
         }
 
@@ -370,10 +371,10 @@ class KiwiLockUser(TextEntity, RestoreEntity):
             raise ValueError("别名不能为空")
         if len(value) > 16:
             raise ValueError("别名长度不能超过16个字符")
-            
+
         domain_data = self.hass.data.get(DOMAIN, {})
         session = domain_data.get("session")
-            
+
         if not all([session]):
             raise ValueError("无法获取必要组件")
 
@@ -390,12 +391,12 @@ class KiwiLockUser(TextEntity, RestoreEntity):
             self._attr_native_value = value
             self.async_write_ha_state()
             return
-            
+
         raise ValueError("更新别名失败")
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
-        
+
         last_state = await self.async_get_last_state()
         if last_state:
             self._attr_native_value = last_state.state
@@ -429,7 +430,7 @@ class KiwiLockCamera(Camera):
         self._attr_name = "最近一次图像事件"
         self._attr_is_streaming = False
         self._state = STATE_UNKNOWN
-        
+
         cache_dir = Path(hass.config.path("custom_components", DOMAIN, "cache"))
         self._image_cache = ImageCache(hass, cache_dir)
 
@@ -448,30 +449,59 @@ class KiwiLockCamera(Camera):
         """获取摄像头图片."""
         _LOGGER.debug("开始获取相机图片")
         url = None
-        if self._video_info and "media" in self._video_info and "uri" in self._video_info["media"]:
+        # 优先使用事件抓拍的 JPG 快照(media 里的 .mjif 是私有视频容器, 不能当图片解码)
+        if (self._event_data and
+              "data" in self._event_data and
+              "image" in self._event_data["data"] and
+              "uri" in self._event_data["data"]["image"]):
+            uri = self._event_data["data"]["image"]["uri"]
+            if str(uri).lower().split("?")[0].endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif")):
+                url = uri
+                _LOGGER.debug(f"使用事件数据URL: {url}")
+        elif (self._video_info and "media" in self._video_info and "uri" in self._video_info["media"]
+              and str(self._video_info["media"]["uri"]).lower().split("?")[0].endswith(
+                  (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"))):
             url = self._video_info["media"]["uri"]
             _LOGGER.debug(f"使用视频信息URL: {url}")
-        elif self._event_data:
-            data = self._event_data.get("data", {})
-            if data:
-                # WS 转换后的格式: data.image.uri
-                if "image" in data and isinstance(data["image"], dict):
-                    url = data["image"].get("uri")
-                # 原始 API 格式: data.image_uri
-                elif "image_uri" in data:
-                    url = data["image_uri"]
-                if url:
-                    _LOGGER.debug(f"使用事件数据URL: {url}")
-            
-        if not url:
-            _LOGGER.warning("没有找到有效的图片URL")
-            return None
 
-        domain_data = self.hass.data.get(DOMAIN, {})
-        session = domain_data.get("session")
-        image_data = await self._image_cache.get_image(url, session, cache_key=self._event_cache_key())
+        if url:
+            domain_data = self.hass.data.get(DOMAIN, {})
+            session = domain_data.get("session")
+            image_data = await self._image_cache.get_image(url, session, cache_key=self._event_cache_key())
+        else:
+            image_data = await self._async_get_video_frame()
         _LOGGER.debug(f"图片获取{'成功' if image_data else '失败'}")
         return image_data
+
+    async def _async_get_video_frame(self) -> bytes | None:
+        """从 .mjif 事件视频中解码关键帧作为图片."""
+        media = (self._video_info or {}).get("media") or {}
+        uri = media.get("uri")
+        secret = media.get("secret")
+        if not uri or not secret or not str(uri).lower().split("?")[0].endswith(".mjif"):
+            return None
+
+        session = self.hass.data.get(DOMAIN, {}).get("session")
+        if session is None:
+            return None
+
+        try:
+            async with session.get(uri) as response:
+                if response.status != 200:
+                    _LOGGER.warning(f"下载视频失败: HTTP {response.status}")
+                    return None
+                data = await response.read()
+
+            frames = await self.hass.async_add_executor_job(decode_keyframes, data, secret)
+            if not frames:
+                _LOGGER.warning("视频中没有可解码的关键帧")
+                return None
+
+            _LOGGER.debug(f"视频关键帧解码成功: {len(frames)}")
+            return await self._image_cache.get_image_from_bytes(frames[0], uri)
+        except Exception as e:
+            _LOGGER.error(f"解析视频失败: {e}")
+            return None
 
     async def update_from_event(self, event_data):
         """从新事件更新相机数据."""
@@ -488,14 +518,17 @@ class KiwiLockCamera(Camera):
                 return True
 
             url = None
-            if self._event_data:
+            if (self._event_data and
+                "data" in self._event_data and
+                "image" in self._event_data["data"] and
+                "uri" in self._event_data["data"]["image"]):
+                url = self._event_data["data"]["image"]["uri"]
+                if not str(url).lower().split("?")[0].endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif")):
+                    url = None
+            if not url and self._event_data:
                 data = self._event_data.get("data", {})
-                if data:
-                    if "image" in data and isinstance(data["image"], dict):
-                        url = data["image"].get("uri")
-                    elif "image_uri" in data:
-                        url = data["image_uri"]
-
+                if data and "image_uri" in data:
+                    url = data["image_uri"]
             if url:
                 _LOGGER.debug(f"开始预下载图片: {url}")
                 domain_data = self.hass.data.get(DOMAIN, {})
@@ -504,10 +537,10 @@ class KiwiLockCamera(Camera):
                 # 断联下载失败时保留上一张图可显示；旧文件由滚动清理（保留10个）
                 await self._image_cache.get_image(url, session, cache_key=key)
                 _LOGGER.debug("图片预下载完成")
-                
+
             self.async_write_ha_state()
             return True
-            
+
         except Exception as e:
             _LOGGER.error(f"更新相机事件数据失败: {e}")
             return False
@@ -533,10 +566,10 @@ class KiwiLockCamera(Camera):
 
         data = self._event_data.get("data", {})
         lock_user = data.get("lock_user", {})
-        
+
         user_type = lock_user.get("type", "")
         displayed_type = self.USER_TYPE_MAP.get(user_type, user_type)
-        
+
         # 提取图片 URL（兼容两种格式）
         image_url = None
         if data:

@@ -1,8 +1,9 @@
+import logging
 import voluptuous as vol
 import aiohttp
 from homeassistant import config_entries
 from typing import Any, Dict, Optional
-from .const import DOMAIN, CONF_IDENTIFIER, CONF_CREDENTIAL, CONF_CLIENT_ID, CONF_IGNORE_SSL, BASE_URL
+from .const import DOMAIN, CONF_IDENTIFIER, CONF_CREDENTIAL, CONF_CLIENT_ID, CONF_IGNORE_SSL, CONF_UNLOCK_ENABLED, BASE_URL
 
 
 def _build_schema(defaults: Optional[Dict] = None) -> vol.Schema:
@@ -11,8 +12,9 @@ def _build_schema(defaults: Optional[Dict] = None) -> vol.Schema:
     return vol.Schema({
         vol.Required(CONF_IDENTIFIER, default=defaults.get(CONF_IDENTIFIER, "+86")): str,
         vol.Required(CONF_CREDENTIAL, default=defaults.get(CONF_CREDENTIAL, "")): str,
-        vol.Required(CONF_CLIENT_ID, default=defaults.get(CONF_CLIENT_ID, "")): str,
+        vol.Optional(CONF_CLIENT_ID, default=defaults.get(CONF_CLIENT_ID, "")): str,
         vol.Optional(CONF_IGNORE_SSL, default=defaults.get(CONF_IGNORE_SSL, False)): bool,
+        vol.Optional(CONF_UNLOCK_ENABLED, default=defaults.get(CONF_UNLOCK_ENABLED, True)): bool,
     })
 
 
@@ -44,12 +46,15 @@ class KiwiOTConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             identifier = user_input.get(CONF_IDENTIFIER)
             credential = user_input.get(CONF_CREDENTIAL)
-            client_id = user_input.get(CONF_CLIENT_ID)
+            client_id = user_input.get(CONF_CLIENT_ID, "")
             ignore_ssl = user_input.get(CONF_IGNORE_SSL, False)
 
+            # 放宽手机号格式校验
+            # if not isinstance(identifier, str) or not identifier.startswith("+86") or len(identifier) != 14:
+            #     errors["identifier"] = "identifier_invalid_format"
             if not isinstance(identifier, str):
                  errors["identifier"] = "identifier_invalid_format"
-            elif not all([identifier, credential, client_id]):
+            elif not all([identifier, credential]):
                 errors["base"] = "missing_fields"
             else:
                 # 先用账号密码验证一次，避免「添加成功却在设置阶段才报密码错」
@@ -81,10 +86,10 @@ class KiwiOTOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             identifier = user_input.get(CONF_IDENTIFIER)
             credential = user_input.get(CONF_CREDENTIAL)
-            client_id = user_input.get(CONF_CLIENT_ID)
+            client_id = user_input.get(CONF_CLIENT_ID, "")
             ignore_ssl = user_input.get(CONF_IGNORE_SSL, False)
 
-            if not all([identifier, credential, client_id]):
+            if not all([identifier, credential]):
                 errors["base"] = "missing_fields"
             else:
                 try:
