@@ -71,19 +71,15 @@ async def initialize_devices_and_groups(hass, entry, session, callback):
                         password_input = KiwiLockPasswordInput(hass, lock_device, master_uid, device_info["did"])
                         password_confirm = KiwiLockPasswordConfirm(hass, entry, lock_device, master_uid, device_info["did"], password_input, device_info.get("pk", ""))
                     device_entities = [
-                        KiwiLockStatus(hass, lock_device, latest_event, history_events),  
-                        KiwiLockEvent(hass, lock_device, latest_event, history_events, users),  
+                        KiwiLockStatus(hass, lock_device, latest_event, history_events),
+                        KiwiLockEvent(hass, lock_device, latest_event, history_events, users),
                         KiwiLockInfo(hass, lock_device, group),
-
-                        password_input, 
-                        password_confirm,
-                        KiwiLockCamera(hass, lock_device, camera_event, video_info),
-                        KiwiLockBattery(hass, lock_device, events)
-
                     ]
                     if password_input is not None:
                         device_entities.extend([password_input, password_confirm])
-                    device_entities.append(KiwiLockCamera(hass, lock_device, latest_data_event, video_info))
+                    # fork 增强：优先带图事件作 camera；电池传感器单独追加
+                    device_entities.append(KiwiLockCamera(hass, lock_device, camera_event, video_info))
+                    device_entities.append(KiwiLockBattery(hass, lock_device, events))
 
                     if users:
                         #_LOGGER.info(f"用户数据结构示例: {users[0]}")  
